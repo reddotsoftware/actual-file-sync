@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parse } from "yaml";
-import { logLevels, type LogLevel } from "./logging.js";
+import { defaultLogRetentionDays, logLevels, type LogLevel } from "./logging.js";
 import { normalizeIban, type AccountMapping } from "./model.js";
 import type { ActualSettings } from "./actual.js";
 
@@ -61,17 +61,22 @@ function serverUrl(text: string | undefined): string {
   }
 }
 
-export async function readConfig(env: NodeJS.ProcessEnv): Promise<Config> {
-  const root = resolve(env.IMPORT_ROOT ?? "./data");
+export async function readConfig(env: NodeJS.ProcessEnv, root: string): Promise<Config> {
+  let yaml: string;
+  try {
+    yaml = await readFile(join(root, "config.yaml"), "utf8");
+  } catch (error) {
+    throw new ConfigError("config.yaml could not be read. Check that it exists and is readable.", { cause: error });
+  }
   let settings: unknown;
   try {
-    settings = parse(await readFile(join(root, "config.yaml"), "utf8"), {
+    settings = parse(yaml, {
       maxAliasCount: 0,
       strict: true,
       uniqueKeys: true,
     });
   } catch {
-    throw new ConfigError("config.yaml could not be read as a valid YAML document.");
+    throw new ConfigError("config.yaml could not be parsed as a valid YAML document.");
   }
   if (!record(settings)) throw new ConfigError("config.yaml must contain a YAML mapping.");
 
@@ -92,7 +97,7 @@ export async function readConfig(env: NodeJS.ProcessEnv): Promise<Config> {
     mappings,
     settleTimeMs: positiveInteger(settings.settleTimeMs, 10_000, 86_400_000, "settleTimeMs"),
     logLevel: logLevel as LogLevel,
-    logRetentionDays: positiveInteger(settings.logRetentionDays, 90, 36_500, "logRetentionDays"),
+    logRetentionDays: positiveInteger(settings.logRetentionDays, defaultLogRetentionDays, 36_500, "logRetentionDays"),
     actual: {
       serverUrl: serverUrl(env.ACTUAL_SERVER_URL),
       syncId,
