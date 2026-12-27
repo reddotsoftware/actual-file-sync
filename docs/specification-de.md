@@ -69,12 +69,12 @@ Existiert in `done/` oder `error/` bereits eine Datei mit gleichem Namen, bleibe
 | Log-Level | `logLevel` in `config.yaml`. Zulässig sind `error`, `info` und `verbose`. Standard ist `error`. |
 | Log-Aufbewahrung | `logRetentionDays` in `config.yaml`. Standard sind `90` Tage. Die Logs rotieren täglich. |
 
-Die Logdateien in `logs/` verwenden JSON Lines mit englischen Meldungen, UTC-Zeitstempeln und einheitlichen Ereignisnamen. Je nach Ereignis enthält ein Eintrag Level, Dateiname, Verarbeitungsschritt, Fehlergrund, Versuchszahl oder Buchungsanzahl.
+File Sync schreibt dieselben englischen JSON-Lines-Einträge mit UTC-Zeitstempeln in `logs/` und in das Docker-Log. Ein fehlgeschlagener Versuch enthält den Verarbeitungsschritt, den Grund, den Dateistatus, die Versuchszahl und die Wartezeit bis zur Wiederholung. Ist das Logverzeichnis nicht verfügbar, erscheint die Diagnose im Docker-Log.
 
 | Level | Umfang |
 |---|---|
 | `error` | Fehler und deren Ursache. |
-| `info` | Zusätzlich erkannte Dateien, geplante Wiederholungen und Importergebnisse. |
+| `info` | Zusätzlich erkannte Dateien, geplante erneute Eingabeprüfungen und Importergebnisse. |
 | `verbose` | Zusätzlich Details zur Dateiprüfung, zu ZIP-Einträgen, zur Kontozuordnung und zu Verarbeitungsschritten. |
 
 Vollständige IBANs, Buchungstexte und Zugangsdaten erscheinen auf keinem Log-Level.

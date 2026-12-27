@@ -14,7 +14,7 @@ docker compose up -d --build actual-file-sync
 docker compose ps actual-file-sync
 ```
 
-Use `docker compose logs actual-file-sync` to diagnose startup configuration errors. After editing `config.yaml` or `.env`, run `docker compose up -d --force-recreate actual-file-sync` to apply the changes. The `actual-cache` volume persists when you recreate the service in the same Compose project.
+After editing `config.yaml` or `.env`, run `docker compose up -d --force-recreate actual-file-sync` to apply the changes. The `actual-cache` volume persists when you recreate the service in the same Compose project.
 
 If you are upgrading from the earlier `file-sync` Compose project, stop the old service before starting `actual-file-sync`. Keep the existing `data/` directory and set `COMPOSE_PROJECT_NAME=file-sync` in `.env` to reuse its cache volume. If your earlier installation used a custom Compose project name, use that name instead.
 
@@ -59,9 +59,19 @@ Files with an unconfirmed sync stay in `pending/` and are retried with the same 
 
 Copy files into `data/pending/`. The importer detects XML and ZIP by their contents. ZIP archives can contain statements in subdirectories. The importer validates the entire archive before writing to any account. Each input file and each ZIP member can be up to 64 MiB. The total uncompressed size is limited to 128 MiB, and archives can contain up to 1,000 entries. Amounts must be exactly representable as integer hundredths in Actual.
 
-After a temporary Actual error, the file stays in `pending/`. The first retry is scheduled after 30 seconds. The delay doubles up to a maximum of 15 minutes. If an Actual operation takes more than five minutes, the container restarts and resumes processing files in `pending/`. The JSON Lines logs record the reason for input and account-mapping errors.
+After a temporary Actual error, the file stays in `pending/`. The first retry is scheduled after 30 seconds. The delay doubles up to a maximum of 15 minutes. If an Actual operation takes more than five minutes, the container restarts and resumes processing files in `pending/`.
 
 When a payment has a unique `AcctSvcrRef`, Actual uses it as the import ID within the destination account. If the reference is missing, is a placeholder, or is repeated within a statement, the importer uses the SHA-256 fingerprint of the XML and the payment's position. Identical XML therefore gives the same IDs. Duplicates can occur when a newly generated statement contains different XML and lacks stable bank references. The pinned Actual client skips date and amount matching when both transactions already have different import IDs. Actual skips deleted transactions when it recognizes them on reimport.
+
+### Logs
+
+Follow live logs with:
+
+```sh
+docker compose logs -f actual-file-sync
+```
+
+File Sync writes the same English JSON Lines entries to Docker and to `data/logs/importer-YYYY-MM-DD.jsonl`. At the default `error` level, failed attempts include the processing stage, reason, current file status and retry delay. A file moved to `error/` has a separate rejection event with the validation or mapping reason. If the log directory is unavailable, diagnostics are still available through Docker.
 
 ## Manual acceptance in a test budget
 

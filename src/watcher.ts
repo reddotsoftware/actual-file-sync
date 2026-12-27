@@ -4,6 +4,7 @@ import { extname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActualBudget, ActualError } from "./actual.js";
 import type { Config } from "./config.js";
+import { describeError, hasErrorCode } from "./diagnostics.js";
 import { logFileName, Logger } from "./logging.js";
 import { InputError } from "./model.js";
 import { maxInputBytes, readInput } from "./input.js";
@@ -15,7 +16,7 @@ const actualDeadlineMs = 300_000;
 
 type Outcome =
   | { kind: "done"; transactionCount: number; added: number; updated: number }
-  | { kind: "error"; error: InputError };
+  | { kind: "error"; stage: "validate_input" | "resolve_accounts"; error: InputError };
 
 interface PendingFile {
   stat: Stats;
@@ -25,24 +26,11 @@ interface PendingFile {
   outcome?: Outcome;
 }
 
-const publicErrorCodes = new Set([
-  "budget-not-found", "missing-key", "decrypt-failure", "token-expired",
-  "unsupported-key", "out-of-sync-migrations", "invalid-password", "network-failure",
-  "ECONNREFUSED", "ECONNRESET", "EACCES", "EPERM", "ENOENT", "ENOSPC",
-  "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "EXDEV",
-]);
-
-function publicCode(error: unknown): string | undefined {
-  if (typeof error === "object" && error && "code" in error &&
-      typeof error.code === "string" && publicErrorCodes.has(error.code)) return error.code;
-  return undefined;
-}
-
 async function statIfPresent(path: string): Promise<Stats | undefined> {
   try {
     return await lstat(path);
   } catch (error) {
-    if (publicCode(error) === "ENOENT") return undefined;
+    if (hasErrorCode(error, "ENOENT")) return undefined;
     throw error;
   }
 }
@@ -170,10 +158,12 @@ export class Watcher {
 
   private async process(path: string, name: string, state: PendingFile, signal: AbortSignal): Promise<void> {
     const file = logFileName(name);
+    let stage = "read_input";
     try {
       if (!state.outcome) await this.importFile(path, name, state, signal);
       if (!state.outcome) return;
       const outcome = state.outcome;
+      stage = outcome.kind === "done" ? "move_to_done" : "move_to_error";
       const destination = await moveOriginal(path, name, join(this.config.root, outcome.kind), state.stat);
       this.observed.delete(name);
       if (!destination) {
@@ -187,37 +177,47 @@ export class Watcher {
           updated: outcome.updated,
         });
       } else {
-        await this.logger.write("error", "file_rejected", outcome.error.message, {
+        await this.logger.write("error", "file_rejected", `${outcome.error.message} The file was moved to error.`, {
           file,
           destination: logFileName(destination),
+          stage: outcome.stage,
           reason: outcome.error.reason,
+          fileStatus: "error",
         });
       }
     } catch (error) {
       const actualError = error instanceof ActualError;
-      const stage = actualError ? error.stage : "file_processing";
-      const code = publicCode(actualError ? error.cause : error);
+      if (actualError) stage = error.stage;
+      const errorCount = actualError ? error.resultCount : undefined;
+      const { reason, detail } = errorCount === undefined
+        ? describeError(error)
+        : { reason: "transaction_import_errors", detail: `Actual reported ${errorCount} transaction import error(s).` };
       const retryMs = Math.min(maxRetryMs, firstRetryMs * 2 ** state.retries);
       state.retries++;
       state.nextAttempt = performance.now() + retryMs;
-      await this.logger.write("error", "attempt_failed", "Processing could not be confirmed.", {
-        file,
-        stage,
-        attempt: state.retries,
-        ...(code ? { reason: code } : {}),
-        ...(actualError && error.resultCount !== undefined ? { errorCount: error.resultCount } : {}),
-      });
-      await this.logger.write("info", "retry_scheduled", "The file remains pending for retry.", {
-        file,
-        stage,
-        retryMs,
-      });
+      await this.logger.write(
+        "error", "attempt_failed",
+        `Failed during ${stage.replaceAll("_", " ")}. ${detail} The file remains in pending. Retrying in ${retryMs / 1000} seconds.`,
+        {
+          file,
+          stage,
+          reason,
+          fileStatus: "pending",
+          attempt: state.retries,
+          retryMs,
+          ...(errorCount !== undefined ? { errorCount } : {}),
+          ...(state.outcome?.kind === "error" ? { rejectionReason: state.outcome.error.reason } : {}),
+        },
+      );
       if (actualError) {
-        await this.withActualDeadline(file, async () => {
+        await this.withActualDeadline(file, state.retries, async () => {
           try {
             await this.budget.close();
-          } catch {
-            await this.logger.write("error", "actual_close_failed", "The Actual session could not be closed cleanly.", { file });
+          } catch (closeError) {
+            const { reason, detail } = describeError(closeError);
+            await this.logger.write("error", "actual_close_failed", `Could not close the Actual session. ${detail}`, {
+              file, stage: "close_session", reason, fileStatus: "pending",
+            });
           }
         });
       }
@@ -257,19 +257,19 @@ export class Watcher {
           retryMs: this.config.settleTimeMs,
         });
       } else {
-        state.outcome = { kind: "error", error };
+        state.outcome = { kind: "error", stage: "validate_input", error };
       }
       return;
     }
 
     if (signal.aborted) return;
-    await this.withActualDeadline(file, async () => {
+    await this.withActualDeadline(file, state.retries + 1, async () => {
       let groups: Awaited<ReturnType<ActualBudget["prepare"]>>;
       try {
         groups = await this.budget.prepare(statements, this.config.mappings);
       } catch (error) {
         if (!(error instanceof InputError)) throw error;
-        state.outcome = { kind: "error", error };
+        state.outcome = { kind: "error", stage: "resolve_accounts", error };
         return;
       }
       if (!sameFile(await statIfPresent(path), state.stat) || signal.aborted) return;
@@ -286,12 +286,16 @@ export class Watcher {
     });
   }
 
-  private async withActualDeadline<T>(file: string, operation: () => Promise<T>): Promise<T> {
+  private async withActualDeadline(file: string, attempt: number, operation: () => Promise<void>): Promise<void> {
     const timer = setTimeout(() => {
       // The SDK cannot cancel an in-flight call. Restart without acknowledging the file.
-      const message = "Actual did not complete its operation before the deadline. The file remains pending.";
-      void this.logger.write("error", "actual_deadline", message, { file }).finally(() => process.exit(1));
-      setTimeout(() => process.exit(1), 1000).unref();
+      const stage = this.budget.activeStage ?? "actual_processing";
+      const message = `The deadline was exceeded during ${stage.replaceAll("_", " ")}. The file remains in pending. The service will exit.`;
+      const exit = () => process.exit(1);
+      void this.logger.write("error", "actual_deadline", message, {
+        file, stage, reason: "actual_timeout", fileStatus: "pending", attempt, deadlineMs: actualDeadlineMs,
+      }).then(exit, exit);
+      setTimeout(exit, 1000).unref();
     }, actualDeadlineMs);
     try {
       return await operation();

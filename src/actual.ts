@@ -14,9 +14,12 @@ export interface AccountImport {
   transactions: SourceTransaction[];
 }
 
+type ActualStage = "connect" | "download_budget" | "sync_before_import" | "read_accounts"
+  | "import_transactions" | "synchronize_budget" | "close_session";
+
 export class ActualError extends Error {
   constructor(
-    readonly stage: string,
+    readonly stage: ActualStage,
     readonly resultCount?: number,
     options?: ErrorOptions,
   ) {
@@ -29,23 +32,39 @@ const importOptions = { reimportDeleted: false, defaultCleared: true };
 export class ActualBudget {
   private initialized = false;
   private budgetLoaded = false;
+  private stage?: ActualStage;
 
   constructor(private readonly settings: ActualSettings) {}
+
+  get activeStage(): ActualStage | undefined {
+    return this.stage;
+  }
+
+  private async run<T>(stage: ActualStage, operation: () => Promise<T>): Promise<T> {
+    this.stage = stage;
+    try {
+      return await operation();
+    } catch (error) {
+      throw new ActualError(stage, undefined, { cause: error });
+    } finally {
+      this.stage = undefined;
+    }
+  }
 
   private async connect(): Promise<void> {
     if (!this.initialized) {
       this.initialized = true;
-      await api.init({
+      await this.run("connect", () => api.init({
         serverURL: this.settings.serverUrl,
         sessionToken: this.settings.apiKey,
         dataDir: this.settings.cachePath,
         verbose: false,
-      });
+      }));
     }
     if (!this.budgetLoaded) {
-      await api.downloadBudget(this.settings.syncId, {
+      await this.run("download_budget", () => api.downloadBudget(this.settings.syncId, {
         password: this.settings.encryptionPassword,
-      });
+      }));
       this.budgetLoaded = true;
     }
   }
@@ -54,14 +73,9 @@ export class ActualBudget {
     statements: Statement[],
     mappings: ReadonlyMap<string, AccountMapping>,
   ): Promise<AccountImport[]> {
-    let accounts: Awaited<ReturnType<typeof api.getAccounts>>;
-    try {
-      await this.connect();
-      await api.sync();
-      accounts = await api.getAccounts();
-    } catch (error) {
-      throw new ActualError("load_budget", undefined, { cause: error });
-    }
+    await this.connect();
+    await this.run("sync_before_import", () => api.sync());
+    const accounts = await this.run("read_accounts", () => api.getAccounts());
 
     const grouped = new Map<string, Map<string, SourceTransaction>>();
     for (const statement of statements) {
@@ -100,16 +114,11 @@ export class ActualBudget {
     let updated = 0;
     for (const { accountId, transactions } of groups) {
       if (transactions.length === 0) continue;
-      let result: Awaited<ReturnType<typeof api.importTransactions>>;
-      try {
-        result = await api.importTransactions(
-          accountId,
-          transactions.map((transaction) => ({ ...transaction, account: accountId })),
-          importOptions,
-        );
-      } catch (error) {
-        throw new ActualError("import_transactions", undefined, { cause: error });
-      }
+      const result = await this.run("import_transactions", () => api.importTransactions(
+        accountId,
+        transactions.map((transaction) => ({ ...transaction, account: accountId })),
+        importOptions,
+      ));
       if (result.errors.length > 0) {
         throw new ActualError("import_transactions", result.errors.length);
       }
@@ -120,17 +129,13 @@ export class ActualBudget {
   }
 
   async synchronize(): Promise<void> {
-    try {
-      await api.sync();
-    } catch (error) {
-      throw new ActualError("synchronize_budget", undefined, { cause: error });
-    }
+    await this.run("synchronize_budget", () => api.sync());
   }
 
   async close(): Promise<void> {
     if (!this.initialized) return;
     try {
-      await api.shutdown();
+      await this.run("close_session", () => api.shutdown());
     } finally {
       this.initialized = false;
       this.budgetLoaded = false;
