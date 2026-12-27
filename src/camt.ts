@@ -168,6 +168,10 @@ function detailAmount(detail: Element, currency: string): bigint {
   return numericAmount(bookedAmount, currency);
 }
 
+function onOneLine(text: string): string {
+  return text.trim().replace(/\s*[\r\n]+\s*/g, " ");
+}
+
 function makeTransaction(
   entry: Element,
   detail: Element | undefined,
@@ -182,20 +186,28 @@ function makeTransaction(
   }
   const party = amount < 0n ? "Cdtr" : "Dbtr";
   const relatedParties = node(detail, "RltdPties");
-  const name = value(relatedParties, party, "Pty", "Nm") ?? value(relatedParties, party, "Nm");
+  const counterparty = value(relatedParties, party, "Pty", "Nm") ?? value(relatedParties, party, "Nm");
+  const additionalText = value(detail, "AddtlTxInf") ?? (split ? undefined : value(entry, "AddtlNtryInf"));
+  const payeeName = counterparty ?? additionalText;
+
   const remittance = node(detail, "RmtInf");
-  const unstructured = children(remittance, "Ustrd").map((item) => item.text.trim()).filter(Boolean);
-  const structured = children(remittance, "Strd").flatMap((item) => [
-    value(item, "CdtrRefInf", "Ref"),
-    ...children(item, "AddtlRmtInf").map((line) => line.text.trim()),
-  ]).filter(Boolean);
-  const entryNote = split ? undefined : value(entry, "AddtlNtryInf");
-  const notes = [...unstructured, ...structured, value(detail, "AddtlTxInf"), entryNote].filter(Boolean);
+  const structured = children(remittance, "Strd");
+  const referenceParts = [...new Set([
+    ...children(remittance, "Ustrd").map((item) => item.text),
+    ...structured.map((item) => value(item, "CdtrRefInf", "Ref")),
+    ...structured.flatMap((item) => children(item, "AddtlRmtInf").map((line) => line.text)),
+  ].map((part) => onOneLine(part ?? "")).filter(Boolean))];
+
+  const additionalNote = additionalText && additionalText !== payeeName &&
+    !referenceParts.includes(onOneLine(additionalText)) ? additionalText : undefined;
+  const referenceLine = referenceParts.length ? "Ref. " + referenceParts.join(" | ") : undefined;
+  const notes = [additionalNote, referenceLine].filter(Boolean).join("\n");
+
   return {
     date,
     amount: minorUnits,
-    ...(name ? { payee_name: name } : {}),
-    ...(notes.length ? { notes: [...new Set(notes)].join("\n") } : {}),
+    ...(payeeName ? { payee_name: payeeName } : {}),
+    ...(notes ? { notes } : {}),
     cleared: true,
     imported_id: importedId,
   };
