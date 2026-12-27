@@ -10,27 +10,34 @@ File Sync imports CAMT.053 XML statements and ZIP archives from `data/pending/`.
 4. Start the service from the project directory.
 
 ```sh
-docker compose up -d --build
-docker compose ps
+docker compose up -d --build actual-file-sync
+docker compose ps actual-file-sync
 ```
 
-Use `docker compose logs file-sync` to diagnose startup configuration errors. After editing `config.yaml` or `.env`, run `docker compose up -d --force-recreate` to apply the changes. The `actual-cache` volume persists when the container is recreated.
+Use `docker compose logs actual-file-sync` to diagnose startup configuration errors. After editing `config.yaml` or `.env`, run `docker compose up -d --force-recreate actual-file-sync` to apply the changes. The `actual-cache` volume persists when you recreate the service in the same Compose project.
+
+If you are upgrading from the earlier `file-sync` Compose project, stop the old service before starting `actual-file-sync`. Keep the existing `data/` directory and set `COMPOSE_PROJECT_NAME=file-sync` in `.env` to reuse its cache volume. If your earlier installation used a custom Compose project name, use that name instead.
 
 ### Connect to Actual
 
 - If Actual runs on the Docker Desktop host, `http://host.docker.internal:5006` is often appropriate.
 - On a Linux host, use a LAN address or DNS name that the importer can reach. Inside the container, `localhost` refers to the importer itself.
-- If Actual already runs on a Docker network, use the Actual service name as the host in `ACTUAL_SERVER_URL`. Add a local `compose.override.yaml` to attach the importer to that network.
+- If Actual already runs in Docker, put `compose.override.yaml` beside File Sync's `compose.yaml` to attach `actual-file-sync` to the same Docker network. This example uses an existing network named `actual-net`.
 
 ```yaml
 services:
-  file-sync:
+  actual-file-sync:
     networks:
       - actual-net
 networks:
   actual-net:
     external: true
-    name: EXISTING_DOCKER_NETWORK_NAME
+```
+
+Use the Actual server's service name or network alias and its internal port in `ACTUAL_SERVER_URL`. For a server named `actual-server` listening on the default port, set the following in `.env`.
+
+```dotenv
+ACTUAL_SERVER_URL=http://actual-server:5006
 ```
 
 The importer pins the Actual client to `26.12.0`. Use a compatible server version. The Compose service publishes no ports.
