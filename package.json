@@ -1,0 +1,26 @@
+{
+  "name": "file-sync",
+  "version": "0.1.0",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "build": "node scripts/patch-actual-client.mjs && tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@actual-app/api": "26.12.0",
+    "saxes": "6.0.0",
+    "yaml": "2.9.1",
+    "yauzl": "3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/yauzl": "3.4.0",
+    "typescript": "5.9.3"
+  }
+}

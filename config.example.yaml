@@ -1,0 +1,8 @@
+settleTimeMs: 10000
+logLevel: error
+logRetentionDays: 90
+
+accounts:
+  "CH0900000000000000001":
+    accountName: "Testkonto CAMT"
+    currency: CHF

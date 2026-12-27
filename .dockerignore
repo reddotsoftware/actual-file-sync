@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!LICENSE
+!licenses
+!licenses/Actual-MIT.txt
+!tsconfig.json
+!scripts
+!scripts/**
+!src
+!src/**

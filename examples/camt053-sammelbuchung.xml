@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+  <BkToCstmrStmt>
+    <GrpHdr>
+      <MsgId>DEMO-CAMT-BATCH-001</MsgId>
+      <CreDtTm>2026-12-18T18:00:00+01:00</CreDtTm>
+    </GrpHdr>
+    <Stmt>
+      <Id>DEMO-STATEMENT-001</Id>
+      <ElctrncSeqNb>1</ElctrncSeqNb>
+      <CreDtTm>2026-12-18T18:00:00+01:00</CreDtTm>
+      <Acct>
+        <Id><IBAN>CH0900000000000000001</IBAN></Id>
+        <Ccy>CHF</Ccy>
+        <Nm>Testkonto CAMT</Nm>
+      </Acct>
+      <Bal>
+        <Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp>
+        <Amt Ccy="CHF">1000.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Dt><Dt>2026-12-18</Dt></Dt>
+      </Bal>
+      <Bal>
+        <Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp>
+        <Amt Ccy="CHF">850.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Dt><Dt>2026-12-18</Dt></Dt>
+      </Bal>
+      <Ntry>
+        <NtryRef>DEMO-BATCH-001</NtryRef>
+        <Amt Ccy="CHF">150.00</Amt>
+        <CdtDbtInd>DBIT</CdtDbtInd>
+        <Sts>BOOK</Sts>
+        <BookgDt><Dt>2026-12-18</Dt></BookgDt>
+        <ValDt><Dt>2026-12-18</Dt></ValDt>
+        <AcctSvcrRef>DEMO-ENTRY-001</AcctSvcrRef>
+        <BkTxCd>
+          <Domn>
+            <Cd>PMNT</Cd>
+            <Fmly><Cd>ICDT</Cd><SubFmlyCd>DMCT</SubFmlyCd></Fmly>
+          </Domn>
+        </BkTxCd>
+        <NtryDtls>
+          <Btch>
+            <PmtInfId>DEMO-PAYMENT-BATCH-001</PmtInfId>
+            <NbOfTxs>2</NbOfTxs>
+            <TtlAmt Ccy="CHF">150.00</TtlAmt>
+            <CdtDbtInd>DBIT</CdtDbtInd>
+          </Btch>
+          <TxDtls>
+            <Refs>
+              <AcctSvcrRef>DEMO-DETAIL-001</AcctSvcrRef>
+              <EndToEndId>DEMO-INV-001</EndToEndId>
+            </Refs>
+            <AmtDtls><TxAmt><Amt Ccy="CHF">100.00</Amt></TxAmt></AmtDtls>
+            <RltdPties><Cdtr><Nm>Demo Papierhandel</Nm></Cdtr></RltdPties>
+            <RmtInf><Ustrd>Testrechnung Papier</Ustrd></RmtInf>
+          </TxDtls>
+          <TxDtls>
+            <Refs>
+              <AcctSvcrRef>DEMO-DETAIL-002</AcctSvcrRef>
+              <EndToEndId>DEMO-INV-002</EndToEndId>
+            </Refs>
+            <AmtDtls><TxAmt><Amt Ccy="CHF">50.00</Amt></TxAmt></AmtDtls>
+            <RltdPties><Cdtr><Nm>Demo Velowerkstatt</Nm></Cdtr></RltdPties>
+            <RmtInf><Ustrd>Testrechnung Service</Ustrd></RmtInf>
+          </TxDtls>
+        </NtryDtls>
+        <AddtlNtryInf>Test-Sammelzahlung mit zwei Einzelposten</AddtlNtryInf>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>
