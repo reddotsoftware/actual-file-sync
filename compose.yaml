@@ -1,7 +1,7 @@
-name: file-sync
+name: actual-file-sync
 
 services:
-  file-sync:
+  actual-file-sync:
     build: .
     init: true
     restart: unless-stopped
