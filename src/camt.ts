@@ -169,7 +169,7 @@ function detailAmount(detail: Element, currency: string): bigint {
 }
 
 function onOneLine(text: string): string {
-  return text.trim().replace(/\s*[\r\n]+\s*/g, " ");
+  return text.split(/[\r\n\u0085\u2028\u2029]+/).map((line) => line.trim()).filter(Boolean).join(" ");
 }
 
 function makeTransaction(
@@ -192,16 +192,17 @@ function makeTransaction(
 
   const remittance = node(detail, "RmtInf");
   const structured = children(remittance, "Strd");
-  const referenceParts = [...new Set([
+  const noteParts = [...new Set([
     ...children(remittance, "Ustrd").map((item) => item.text),
     ...structured.map((item) => value(item, "CdtrRefInf", "Ref")),
     ...structured.flatMap((item) => children(item, "AddtlRmtInf").map((line) => line.text)),
   ].map((part) => onOneLine(part ?? "")).filter(Boolean))];
 
-  const additionalNote = additionalText && additionalText !== payeeName &&
-    !referenceParts.includes(onOneLine(additionalText)) ? additionalText : undefined;
-  const referenceLine = referenceParts.length ? "Ref. " + referenceParts.join(" | ") : undefined;
-  const notes = [additionalNote, referenceLine].filter(Boolean).join("\n");
+  const additionalNote = onOneLine(additionalText ?? "");
+  if (additionalNote && additionalText !== payeeName && !noteParts.includes(additionalNote)) {
+    noteParts.push(additionalNote);
+  }
+  const notes = noteParts.join(" | ");
 
   return {
     date,
